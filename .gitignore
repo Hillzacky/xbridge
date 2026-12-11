@@ -1,0 +1,6 @@
+/target
+*.log
+.env
+.env.local
+vqd.txt
+duckai_vqd.txt
