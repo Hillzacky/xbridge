@@ -39,35 +39,62 @@ use uuid::Uuid;
 const BODY_OVERHEAD_ESTIMATE: usize = 1024;
 
 /// Resolve an OpenAI-style model name to the ID duck.ai expects.
-/// Unknown names pass through unchanged.
+/// Unknown names pass through unchanged. Matching is ASCII
+/// case-insensitive without allocating a lowercased copy.
 pub fn resolve_model(name: &str) -> String {
-    match name.to_ascii_lowercase().as_str() {
-        "gpt-6-luna" => "gpt-6-luna".to_string(),
-        "gpt-5.6-luna" => "gpt-5.6-luna".to_string(),
-        "gpt-5-mini" | "gpt-5.4-mini" => "gpt-5.4-mini".to_string(),
-        "claude-haiku-5-5" => "claude-haiku-5-5".to_string(),
-        "claude-haiku-4-5" => "claude-haiku-4-5".to_string(),
-        "mistral-small" => "mistral-small-4".to_string(),
-        "mistral-small-4" => "mistral-small-2603".to_string(),
-        "gpt-oss-120b" => "tinfoil/gpt-oss-120b".to_string(),
-        "gemma-4-31b" => "tinfoil/gemma-4-31b".to_string(),
-        _ => name.to_string(),
+    // (accepted name, upstream id) — identity rows canonicalize casing.
+    const ALIASES: &[(&str, &str)] = &[
+        ("gpt-6-luna", "gpt-6-luna"),
+        ("gpt-5.6-luna", "gpt-5.6-luna"),
+        ("gpt-5-mini", "gpt-5.4-mini"),
+        ("gpt-5.4-mini", "gpt-5.4-mini"),
+        ("claude-haiku-5-5", "claude-haiku-5-5"),
+        ("claude-haiku-4-5", "claude-haiku-4-5"),
+        ("mistral-small", "mistral-small-4"),
+        ("mistral-small-4", "mistral-small-2603"),
+        ("gpt-oss-120b", "tinfoil/gpt-oss-120b"),
+        ("gemma-4-31b", "tinfoil/gemma-4-31b"),
+    ];
+    for (accepted, upstream) in ALIASES {
+        if name.eq_ignore_ascii_case(accepted) {
+            return upstream.to_string();
+        }
     }
+    name.to_string()
 }
 
-/// Models advertised on `GET /v1/models` for this provider.
+/// Public model ids (and aliases) this provider accepts, for routing.
+const ACCEPTED_MODELS: &[&str] = &[
+    "gpt-5.6-luna",
+    "gpt-5.4-mini",
+    "gpt-5-mini",
+    "gpt-6-luna",
+    "claude-haiku-4-5",
+    "claude-haiku-5-5",
+    "mistral-small-4",
+    "mistral-small",
+    "gpt-oss-120b",
+    "gemma-4-31b",
+];
+
+/// Models advertised on `GET /v1/models` for this provider (cached).
 fn advertised_models() -> Vec<ModelInfo> {
-    [
-        "gpt-5.6-luna",
-        "gpt-5.4-mini",
-        "claude-haiku-4-5",
-        "mistral-small-4",
-        "gpt-oss-120b",
-        "gemma-4-31b",
-    ]
-    .into_iter()
-    .map(|id| ModelInfo::new(id, "duckduckgo"))
-    .collect()
+    static CACHE: std::sync::OnceLock<Vec<ModelInfo>> = std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            [
+                "gpt-5.6-luna",
+                "gpt-5.4-mini",
+                "claude-haiku-4-5",
+                "mistral-small-4",
+                "gpt-oss-120b",
+                "gemma-4-31b",
+            ]
+            .into_iter()
+            .map(|id| ModelInfo::new(id, "duckduckgo"))
+            .collect()
+        })
+        .clone()
 }
 
 pub struct DuckAiProvider {
@@ -208,6 +235,12 @@ impl Provider for DuckAiProvider {
         advertised_models()
     }
 
+    fn supports_model(&self, model: &str) -> bool {
+        ACCEPTED_MODELS
+            .iter()
+            .any(|accepted| model.eq_ignore_ascii_case(accepted))
+    }
+
     async fn chat(&self, req: ChatRequest) -> Result<EventStream> {
         // 0. duck.ai has no system/developer/tool roles (see module docs).
         let mut messages = merge_system_messages(req.messages);
@@ -326,9 +359,34 @@ pub fn merge_system_messages(messages: Vec<Message>) -> Vec<Message> {
 /// Truncate the merged first message (usually system+user) so the total
 /// request fits duck.ai's input limit, preserving the tail of the content
 /// where the user's actual prompt lives.
+/// Length of `s` after JSON string escaping, without allocating.
+/// Mirrors serde_json's escaping rules exactly for this estimate.
+fn json_escaped_len(s: &str) -> usize {
+    s.chars()
+        .map(|c| match c {
+            '"' | '\\' | '\n' | '\r' | '\t' => 2,
+            c if (c as u32) < 0x20 => 6,
+            c => c.len_utf8(),
+        })
+        .sum()
+}
+
+/// Serialized length of the messages array, computed without serializing.
+/// `Message` marshals as `{"role":"...","content":"..."}` (24 fixed chars).
+fn estimated_messages_json_len(messages: &[Message]) -> usize {
+    if messages.is_empty() {
+        return 2; // "[]"
+    }
+    let fixed = 24 * messages.len() + (messages.len() - 1); // + commas
+    2 + fixed
+        + messages
+            .iter()
+            .map(|m| json_escaped_len(&m.role) + json_escaped_len(&m.content))
+            .sum::<usize>()
+}
+
 pub fn truncate_for_upstream(messages: &mut [Message], max_input_bytes: usize) {
-    let est_len =
-        serde_json::to_vec(messages).map(|v| v.len()).unwrap_or(0) + BODY_OVERHEAD_ESTIMATE;
+    let est_len = estimated_messages_json_len(messages) + BODY_OVERHEAD_ESTIMATE;
     if est_len <= max_input_bytes || messages.is_empty() {
         return;
     }
@@ -595,6 +653,25 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].role, "user");
         assert_eq!(out[0].content, "only instructions");
+    }
+
+    #[test]
+    fn estimated_json_len_matches_serde() {
+        let cases: Vec<Vec<Message>> = vec![
+            vec![],
+            vec![Message::user("plain")],
+            vec![
+                Message::new("system", "quote \" and \\ backslash"),
+                Message::user("line1\nline2\té☕\u{1}"),
+            ],
+        ];
+        for case in cases {
+            assert_eq!(
+                estimated_messages_json_len(&case),
+                serde_json::to_vec(&case).unwrap().len(),
+                "case: {case:?}"
+            );
+        }
     }
 
     #[test]

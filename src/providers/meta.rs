@@ -1,41 +1,10 @@
-//! Meta AI (https://www.meta.ai) browser provider (Rust wrapper).
-//!
-//! The site's page-side DOM logic lives in `page_scripts/meta.js`
-//! next to this file (GPL-3.0-or-later, header preserved in the asset)
-//! and is embedded at compile time via `include_str!`, then injected
-//! into the browser over CDP by `crate::browser`. All orchestration
-//! (navigation, polling, streaming, errors) is Rust.
+//! Meta AI (https://www.meta.ai) browser provider — declared via `crate::browser_provider`.
 
-use crate::browser::{BrowserProvider, SiteConfig};
-use crate::config::BrowserConfig;
-use crate::providers::{ModelInfo, Provider};
-use std::sync::Arc;
-
-const PAGE_JS: &str = include_str!("page_scripts/meta.js");
-pub fn provider(browser_cfg: BrowserConfig) -> Arc<dyn Provider> {
-    Arc::new(BrowserProvider::new(
-        SiteConfig {
-            id: "meta",
-            display_name: "Meta AI",
-            base_url: "https://www.meta.ai",
-            fresh_chat_url: Some("https://www.meta.ai/"),
-            model: ModelInfo::new("meta", "meta"),
-            page_js: PAGE_JS,
-            tap_js: None,
-            mode_warning_is_fatal: false,
-        },
-        browser_cfg,
-    ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn page_js_defines_provider() {
-        assert!(PAGE_JS.contains("ZSProvider"));
-        assert!(PAGE_JS.contains("window.__xb = ZSProvider"));
-        assert!(PAGE_JS.contains("typeAndSend"));
-    }
-}
+crate::browser_provider!(
+    "meta",
+    "Meta AI",
+    "https://www.meta.ai",
+    "https://www.meta.ai/",
+    "meta",
+    "page_scripts/meta.js"
+);

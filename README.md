@@ -49,19 +49,16 @@ Provider HTTP langsung: buat `src/providers/<nama>.rs`, implementasikan
 Provider situs web (browser): buat `page_scripts/<nama>.js` yang mengekspor
 objek `ZSProvider` dengan primitif minimal — `typeAndSend`, `readAssistant`,
 `isGenerating`, `getEditor`, `scanError`, `isTooLongMsg`, `isBusyMsg`,
-`assistantCount`, `timings` — lalu wrapper tipis:
+`assistantCount`, `timings` — lalu wrapper satu invocation macro
+(`browser_provider!` didefinisikan di `src/browser.rs`, DSL yang sama
+untuk semua situs browser):
 
 ```rust
-const PAGE_JS: &str = include_str!("page_scripts/<nama>.js");
-
-pub fn provider(browser_cfg: BrowserConfig) -> Arc<dyn Provider> {
-    Arc::new(BrowserProvider::new(SiteConfig {
-        id: "<nama>", display_name: "<Nama>",
-        base_url: "https://…", fresh_chat_url: Some("https://…/"),
-        model: ModelInfo::new("<nama>", "<org>"),
-        page_js: PAGE_JS, tap_js: None, mode_warning_is_fatal: false,
-    }, browser_cfg))
-}
+crate::browser_provider!(
+    "<nama>", "<Nama>", "https://…", "https://…/", "<org>",
+    "page_scripts/<nama>.js"
+    // opsi: tap: Some(include_str!("page_scripts/<nama>-tap.js")), fatal: true
+);
 ```
 
 Pemilihan provider berdasarkan field `model`: provider yang mengiklankan model itu
@@ -177,11 +174,11 @@ baru per request; request ke provider yang sama diserialkan.
 - Perbaikan bug Go: konversi role `tool` selalu berlaku (bukan hanya bila ada
   pesan system), dan tag `<tool_call>` tidak bocor pada mode streaming.
 - API key opsional, estimasi `usage`, keypair RSA di-cache, error JSON OpenAI-style.
-- 45 unit test + syntax check semua `page_scripts/*.js` di CI.
+- 46 unit test + syntax check semua `page_scripts/*.js` di CI.
 
 ## Status
 
-- `cargo test` hijau (45 test), `cargo clippy -- -D warnings` bersih, `cargo fmt` bersih.
+- `cargo test` hijau (46 test), `cargo clippy -- -D warnings` bersih, `cargo fmt` bersih.
 - Smoke test lokal: `/healthz` dan `/v1/models` (19 model) OK, API key menolak
   tanpa key (401) dan menerima dengan key.
 - Provider browser belum terverifikasi chat end-to-end: smoke Kimi via Lightpanda

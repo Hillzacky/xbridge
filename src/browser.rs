@@ -134,6 +134,69 @@ impl Snapshot {
     }
 }
 
+/// Declares a browser-site provider module from its metadata alone.
+///
+/// Each `providers/<site>.rs` becomes a one-line invocation:
+///
+/// ```ignore
+/// crate::browser_provider!(
+///     "kimi", "Kimi", "https://www.kimi.ai", "https://www.kimi.ai/",
+///     "moonshot", "page_scripts/kimi.js", fatal: true
+/// );
+/// ```
+///
+/// Optional arms: `tap: Some(include_str!("page_scripts/<site>-tap.js"))`
+/// and `fatal: true` (the latter two can be combined).
+#[macro_export]
+macro_rules! browser_provider {
+    (@gen $id:literal, $display:literal, $base:literal, $fresh:literal, $owned:literal, $page:literal, $tap:expr, $fatal:expr) => {
+        const PAGE_JS: &str = include_str!($page);
+        const TAP_JS: Option<&str> = $tap;
+
+        pub fn provider(
+            browser_cfg: $crate::config::BrowserConfig,
+        ) -> std::sync::Arc<dyn $crate::providers::Provider> {
+            std::sync::Arc::new($crate::browser::BrowserProvider::new(
+                $crate::browser::SiteConfig {
+                    id: $id,
+                    display_name: $display,
+                    base_url: $base,
+                    fresh_chat_url: Some($fresh),
+                    model: $crate::providers::ModelInfo::new($id, $owned),
+                    page_js: PAGE_JS,
+                    tap_js: TAP_JS,
+                    mode_warning_is_fatal: $fatal,
+                },
+                browser_cfg,
+            ))
+        }
+
+        #[cfg(test)]
+        mod tests {
+            use super::*;
+
+            #[test]
+            fn page_js_defines_provider() {
+                assert!(PAGE_JS.contains("ZSProvider"));
+                assert!(PAGE_JS.contains("window.__xb = ZSProvider"));
+                assert!(PAGE_JS.contains("typeAndSend"));
+            }
+        }
+    };
+    ($id:literal, $display:literal, $base:literal, $fresh:literal, $owned:literal, $page:literal) => {
+        $crate::browser_provider!(@gen $id, $display, $base, $fresh, $owned, $page, None, false);
+    };
+    ($id:literal, $display:literal, $base:literal, $fresh:literal, $owned:literal, $page:literal, tap: $tap:expr) => {
+        $crate::browser_provider!(@gen $id, $display, $base, $fresh, $owned, $page, $tap, false);
+    };
+    ($id:literal, $display:literal, $base:literal, $fresh:literal, $owned:literal, $page:literal, fatal: $fatal:expr) => {
+        $crate::browser_provider!(@gen $id, $display, $base, $fresh, $owned, $page, None, $fatal);
+    };
+    ($id:literal, $display:literal, $base:literal, $fresh:literal, $owned:literal, $page:literal, tap: $tap:expr, fatal: $fatal:expr) => {
+        $crate::browser_provider!(@gen $id, $display, $base, $fresh, $owned, $page, $tap, $fatal);
+    };
+}
+
 pub struct BrowserProvider {
     site: SiteConfig,
     cfg: BrowserConfig,
@@ -429,6 +492,10 @@ impl Provider for BrowserProvider {
 
     fn models(&self) -> Vec<ModelInfo> {
         vec![self.site.model.clone()]
+    }
+
+    fn supports_model(&self, model: &str) -> bool {
+        self.site.model.id == model
     }
 
     async fn chat(&self, req: ChatRequest) -> Result<EventStream> {

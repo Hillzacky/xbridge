@@ -231,7 +231,7 @@ fn content_to_string(value: &Value) -> String {
 fn pick_provider(providers: &[Arc<dyn Provider>], model: &str) -> Option<Arc<dyn Provider>> {
     providers
         .iter()
-        .find(|p| p.models().iter().any(|m| m.id == model))
+        .find(|p| p.supports_model(model))
         .cloned()
         .or_else(|| providers.first().cloned())
 }

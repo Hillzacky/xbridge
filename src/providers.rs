@@ -141,6 +141,14 @@ pub trait Provider: Send + Sync {
     /// Models this provider advertises.
     fn models(&self) -> Vec<ModelInfo>;
 
+    /// Whether this provider serves `model`. Default derives from
+    /// [`models`](Provider::models); providers override it to answer
+    /// without allocating the model list on every request (routing calls
+    /// this once per chat request per candidate provider).
+    fn supports_model(&self, model: &str) -> bool {
+        self.models().iter().any(|m| m.id == model)
+    }
+
     /// Run a chat and stream its events. Errors that happen before the
     /// first event (connect, auth, upstream HTTP status) are returned as
     /// `Err` here; errors mid-stream surface as stream items.

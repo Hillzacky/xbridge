@@ -50,7 +50,11 @@ impl CdpSession {
                 format!("http://{endpoint}")
             };
             let version_url = format!("{http_base}/json/version");
-            let version: Value = reqwest::Client::new()
+            // Reuse one discovery client instead of rebuilding a TLS
+            // client on every CDP connect (per chat / per capture).
+            static DISCOVERY: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+            let client = DISCOVERY.get_or_init(reqwest::Client::new);
+            let version: Value = client
                 .get(&version_url)
                 .timeout(Duration::from_secs(10))
                 .send()
