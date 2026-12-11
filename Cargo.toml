@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2021"
 description = "OpenAI-compatible bridge for free AI chat providers (duck.ai, future: Kimi, ...)"
 license = "MIT"
+repository = "https://github.com/Hillzacky/xbridge"
+homepage = "https://github.com/Hillzacky"
 
 [dependencies]
 anyhow = "1"

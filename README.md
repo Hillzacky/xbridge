@@ -1,5 +1,7 @@
 # xbridge
 
+**Repository:** https://github.com/Hillzacky/xbridge
+
 Jembatan **API-compatible OpenAI** untuk provider AI chat gratis, ditulis dalam Rust.
 Port dari proyek Go `duckai-bridge` dengan arsitektur multi-provider.
 Keluaran akhirnya selalu format OpenAI (`/v1/models`, `/v1/chat/completions` streaming
